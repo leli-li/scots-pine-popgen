@@ -1,0 +1,17 @@
+# Local environment and Python cache
+/env/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Downloaded source data and regenerable genotype files
+/data/source/*
+*.vcf
+*.vcf.gz
+*.vcf.gz.tbi
+*.vcf.gz.csi
+*.bcf
+*.bcf.csi
+*.pgen
+*.pvar
+*.pvar.zst
