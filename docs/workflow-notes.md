@@ -1,4 +1,4 @@
-# Explore genetic variation among Scots pine samples from four sampling sites using public target-capture SNP data.
+# Explore genetic variation among Scots pine samples from four sampling sites using publicly available target-capture SNP data.
 
 # Environment management
 ## check dependencies and tools
@@ -23,12 +23,12 @@ dependencies:
 conda env create --prefix ./env --file environment.yml
 conda activate ./env
 
-## check executable software path
+## Check executable paths
 command -v python bcftools plink2
 bcftools --version
 plink2 --version
 
-## construct directory structures
+## Check executable paths
 mkdir -p results/00_subset results/01_qc/01_baseline results/01_qc/02_masking results/01_qc/03_missingness results/02_panels results/03_main/01_pca results/03_main/02_fst
 # Download source data
 mkdir -p data/source
@@ -78,7 +78,6 @@ wc -l results/00_subset/selected_sample_lists
 cut -d_ -f1,2,3 results/00_subset/selected_sample_lists | sort | uniq -c
 
 ## Extract selected sample columns and biallelic PASS SNPs from the VCF
-### -m2 -M2
 ### -m2 = minimum 2 alleles
 ### -M2 = maximum 2 alleles
 ### -v snps: extract SNPs
@@ -87,42 +86,30 @@ cut -d_ -f1,2,3 results/00_subset/selected_sample_lists | sort | uniq -c
 bcftools view data/source/PS_GM_v5.3.1.vcf.gz -S results/00_subset/selected_sample_lists -m2 -M2 -v snps -f PASS -Oz -o results/00_subset/selected_samples.vcf.gz
 ### check
 bcftools query -l results/00_subset/selected_samples.vcf.gz | wc -l
-## generate new index
+## Generate a new index
 bcftools index -t results/00_subset/selected_samples.vcf.gz
 
-## generate overview summary
+## Generate baseline QC statistics
 ### -s -: sample-level statistics on all samples
 bcftools stats -s - results/00_subset/selected_samples.vcf.gz > results/01_qc/01_baseline/selected_samples_stats.txt
-----
-# 不一定要
-### generate plots
-plot-vcfstats results/01_qc/01_baseline/selected_samples_stats.txt -p vcf_plots/
-## Explore missingness
-grep '^# PSC' results/01_qc/01_baseline/selected_samples_stats.txt
-# PSC, Per-sample counts. Note that the ref/het/hom counts include only SNPs, for indels see PSI. The rest include both SNPs and indels.
-# PSC	[2]id	[3]sample	[4]nRefHom	[5]nNonRefHom	[6]nHets	[7]nTransitions	[8]nTransversions	[9]nIndels	[10]average depth	[11]nSingletons	[12]nHapRef	[13]nHapAlt	[14]nMissing
-### Calculate missingness rate
-all_records=$(grep -v "#" results/01_qc/01_baseline/selected_samples_stats.txt| grep "number of records"|cut -f 4); grep '^PSC' results/01_qc/01_baseline/selected_samples_stats.txt| while IFS= read -r line; do sample=$(printf '%s\n' "$line"|cut -f 3); missing_counts=$(printf '%s\n' "$line"|cut -f 14);rate=$(awk -v m=$missing_counts -v t=$all_records 'BEGIN{printf "%.4f", m/t}'); echo ${sample} ${missing_counts} ${rate}; done
-----
 
 # 02 Find and mask low-confidence genotypes
 ## Mask low-confidence genotype calls without removing samples or variants
-# Output to the masking directory
 mkdir -p results/01_qc/02_masking
 ## check plugins
 export BCFTOOLS_PLUGINS="$CONDA_PREFIX/libexec/bcftools"
 bcftools plugin -l
 ## run mask command
-# -Oz: output compressed VCF (.vcf.gz)
+# -Oz: output a compressed VCF
 # -o: specify the output file
 # -- : separates general bcftools options from setGT plugin options
 # -t q: select target genotypes by query (q)
 # -i: define the query expression
 # -n .: set selected genotypes to missing (.)
 # FMT/: refers to sample-level FORMAT fields
-# DP: read depth at this sample/site genotype
+# DP: read depth for each genotype call
 # GQ: genotype quality (Phred-scaled confidence in the genotype call)
-# |: OR; any condition can trigger masking
+# |: sample-level OR; any of these conditions can trigger masking for a genotype.
 bcftools +setGT results/00_subset/selected_samples.vcf.gz -Oz -o results/01_qc/02_masking/masked.vcf.gz -- -t q -i 'FMT/DP<10 | FMT/GQ<20 | FMT/DP="." | FMT/GQ="."' -n .
 
 # 03 Explore and filter sample-level and variant-level missingness
@@ -133,9 +120,8 @@ plink2 --version
 # --missing: generate both sample and variant missingness reports
 # --out: specify the output file prefix
 plink2 --vcf results/01_qc/02_masking/masked.vcf.gz --allow-extra-chr --missing --out results/01_qc/03_missingness/masked
-### sort
+### Summarize variant-level missingness
 cat results/01_qc/03_missingness/masked.vmiss |grep -v "#" |cut -f 5| sort | uniq -c |sort -k1,1nr
-### ECDF（Empirical Cumulative Distribution Function，经验累积分布函数）???
 
 ## 03.1 Initial variant-level missingness filtering
 # --geno 0.40: remove variants with missing genotype rates > 40%
@@ -144,7 +130,7 @@ plink2 --vcf results/01_qc/02_masking/masked.vcf.gz --allow-extra-chr --geno 0.4
 
 ## 03.2.1 Sample-level missingness calculation after initial variant filtering
 plink2 --pfile results/01_qc/03_missingness/variant_filtered --allow-extra-chr --missing sample-only --out results/01_qc/03_missingness/sample_missingness
-### sort
+### Sort samples by missingness
 cat results/01_qc/03_missingness/sample_missingness.smiss|grep -v "#" |sort -k4,4nr
 
 ## 03.2.2 Remove samples with missing genotype rates > 40%
@@ -153,7 +139,7 @@ cat results/01_qc/03_missingness/sample_missingness.smiss|grep -v "#" |sort -k4,
 # --make-pgen: save the filtered dataset in PLINK 2 format
 plink2 --pfile results/01_qc/03_missingness/variant_filtered --allow-extra-chr --mind 0.40 --make-pgen --out results/01_qc/03_missingness/sample_filtered
 
-## 03.3 FINAL variant-level missingness calculation and filtering
+## 03.3 Final variant-level missingness filtering
 # --geno 0.30: remove variants with missing genotype rates > 30%
 # --make-pgen: save the filtered dataset in PLINK 2 format
 plink2 --pfile results/01_qc/03_missingness/sample_filtered --allow-extra-chr --geno 0.30 --make-pgen --out results/01_qc/03_missingness/final_qc
@@ -185,8 +171,7 @@ cat results/01_qc/03_missingness/final_qc_missingness.smiss|grep -v "#" |sort -k
 
 # 04 MAF (minor allele frequency) filtering
 # MAF filtering is analysis-specific rather than a pure technical QC step.
-# Rare variants are not necessarily low-quality; they may carry real population-specific or recent demographic information.
-# Compare MAF >= 0.05 with a more permissive MAF >= 0.01 panel to assess sensitivity to rare-variant inclusion.
+# Rare variants are not necessarily low-quality; they may carry information about population-specific variation or recent demographic history.
 # Planned: compare MAF >= 0.05 with a more permissive MAF >= 0.01 panel to assess sensitivity to rare-variant inclusion.
 mkdir -p results/02_panels
 
@@ -219,7 +204,7 @@ plink2 \
   --make-pgen \
   --out results/02_panels/maf05
 
-# 05 + 06 PCA on LD-pruned data
+
 # 05 LD (linkage disequilibrium) pruning
 # Goal:
 # Reduce redundant weighting of locally correlated variants before PCA.
@@ -231,7 +216,7 @@ plink2 \
 
 # Important:
 # Variants excluded by LD pruning are not "bad" variants.
-# LD pruning is analysis-specific: here it prevents highly correlated local variants from receiving disproportionate weight in PCA.
+# LD pruning is analysis-specific: here it reduces the disproportionate weighting of highly correlated local variants in PCA.
 
 # Output:
 # *.prune.in  = variant IDs retained after LD pruning
@@ -264,8 +249,7 @@ mkdir -p results/03_main/01_pca
 # --extract: use only the variants retained by LD pruning for PCA
 # --pca 10: calculate the first 10 principal components (PCs)
 # meanimpute:
-#   for PCA calculation only, replace a missing genotype with the mean
-#   genotype value at that variant.
+#   imputation for PCA calculation only, replace a missing genotype with the mean genotype value at that variant.
 #   This does NOT modify the original genotype dataset or turn missing calls
 #   into real observations.
 # --seed 2026: record a reproducible seed. Exact PCA itself does not depend on random initialization here.
@@ -289,51 +273,7 @@ cat results/03_main/01_pca/maf05_pca.eigenval
 tail -10 results/03_main/01_pca/maf05_pca.log
 
 ## 06.1.1 Plot PCA
-# genotype structure across the analyzed SNP panel
 mkdir -p figures scripts/figures
-vim scripts/figures/plot_pca.py
-```python
-import pandas as pd
-import matplotlib.pyplot as plt
-
-# Read PCA coordinates generated by PLINK.
-# Each row is one Scots pine sample.
-pca = pd.read_csv(
-    "results/03_main/01_pca/maf05_pca.eigenvec",
-    sep=r"\s+"
-)
-
-# Extract sampling-site label from sample ID.
-# Example:
-# DE_PS_11_01 -> DE_PS_11
-pca["site"] = pca["#IID"].str.rsplit("_", n=1).str[0]
-
-# Inspect sample counts before plotting.
-print(pca["site"].value_counts().sort_index())
-
-# Plot PC1 vs PC2.
-fig, ax = plt.subplots(figsize=(7, 6))
-
-for site, group in pca.groupby("site"):
-    ax.scatter(
-        group["PC1"],
-        group["PC2"],
-        label=site,
-        s=55,
-        alpha=0.8
-    )
-
-ax.set_xlabel("PC1")
-ax.set_ylabel("PC2")
-ax.set_title("PCA of LD-pruned SNPs (MAF ≥ 0.05)")
-ax.legend(title="Sampling site")
-ax.axhline(0, linewidth=0.5, alpha=0.4)
-ax.axvline(0, linewidth=0.5, alpha=0.4)
-
-fig.tight_layout()
-fig.savefig("figures/maf05_pca_PC1_PC2.png", dpi=300)
-plt.show()
-```
 python scripts/figures/plot_pca.py
 
 # 07 Hudson FST on the unpruned panel
@@ -341,8 +281,8 @@ python scripts/figures/plot_pca.py
 # FST uses the unpruned MAF >= 0.05 main-analysis panel.
 mkdir -p results/03_main/02_fst
 
-## 07.1 Generate sampling-site labels from the CURRENT analysis samples
-# Source: maf05.psam contains the 56 samples that actually survived our QC pipeline.
+## 07.1 Generate sampling-site labels from the current analysis samples
+# Source: maf05.psam contains the 56 samples retained after QC
 
 # Sample IDs encode the sampling site:
 #   DE_PS_11_01 -> DE_PS_11
@@ -394,80 +334,4 @@ plink2 \
 ### Check results
 cat results/03_main/02_fst/fst.fst.summary
 ### Plot Hudson FST
-vim scripts/figures/plot_fst.py
-```python
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-
-# Read pairwise Hudson FST results
-fst = pd.read_csv(
-    "results/03_main/02_fst/fst.fst.summary",
-    sep=r"\s+"
-)
-
-print(fst)
-
-# Get all sampling-site labels
-sites = sorted(set(fst["#POP1"]) | set(fst["POP2"]))
-
-# Create an empty symmetric FST matrix
-matrix = pd.DataFrame(
-    np.nan,
-    index=sites,
-    columns=sites
-)
-
-# Set the diagonal to zero by convention (self-comparisons are not estimated).
-np.fill_diagonal(matrix.values, 0)
-
-# Fill both halves of the matrix
-for _, row in fst.iterrows():
-    pop1 = row["#POP1"]
-    pop2 = row["POP2"]
-    value = row["HUDSON_FST"]
-
-    matrix.loc[pop1, pop2] = value
-    matrix.loc[pop2, pop1] = value
-
-print(matrix)
-
-# Plot heatmap
-fig, ax = plt.subplots(figsize=(7, 6))
-
-im = ax.imshow(matrix.values)
-
-# Axis labels
-ax.set_xticks(range(len(sites)))
-ax.set_yticks(range(len(sites)))
-ax.set_xticklabels(sites, rotation=45, ha="right")
-ax.set_yticklabels(sites)
-
-# Write FST values into each cell
-for i in range(len(sites)):
-    for j in range(len(sites)):
-        value = matrix.iloc[i, j]
-
-        ax.text(
-            j,
-            i,
-            f"{value:.3f}",
-            ha="center",
-            va="center"
-        )
-
-# Color bar
-cbar = fig.colorbar(im, ax=ax)
-cbar.set_label("Hudson FST")
-
-ax.set_title("Pairwise Hudson FST")
-
-fig.tight_layout()
-fig.savefig(
-    "figures/maf05_pairwise_fst.png",
-    dpi=300
-)
-
-plt.show()
-```
 python scripts/figures/plot_fst.py
