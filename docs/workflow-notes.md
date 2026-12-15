@@ -71,8 +71,9 @@ cat results/00_subset/sample_ids.txt| cut -d "_" -f 1,2,3 | sort | uniq -c
   15 SE_PS_17
 
 ## Select the first 16 samples in VCF order from each site: DE_PS_11 / ES_PS_02 / IT_PS_08 / NO_PS_16
-: > results/00_subset/selected_sample_lists
-for site in DE_PS_11 ES_PS_02 IT_PS_08 NO_PS_16; do grep "^${site}_" results/00_subset/sample_ids.txt | head -n 16 >> results/00_subset/selected_sample_lists;done
+for site in DE_PS_11 ES_PS_02 IT_PS_08 NO_PS_16; do
+    grep "^${site}_" results/00_subset/sample_ids.txt | head -n 16
+done > results/00_subset/selected_sample_lists
 ### check
 wc -l results/00_subset/selected_sample_lists
 cut -d_ -f1,2,3 results/00_subset/selected_sample_lists | sort | uniq -c
