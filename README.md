@@ -492,8 +492,142 @@ cat results/03_main/02_fst/fst.fst.summary
 python scripts/figures/plot_fst.py
 ```
 
+
+## 08 SNP-panel heterozygosity
+From between-site genetic differentiation to within-site genetic diversity.
+- **Observed heterozygosity (Hobs):** The proportion of heterozygous genotypes among all non-missing diploid genotype calls at a given SNP within a sampling site.
+- **Expected heterozygosity (HE):** The expected proportion of heterozygous genotypes under random allele pairing, given the estimated within-site allele frequencies. For a biallelic SNP, `HE = 2p(1-p)`.
+
+Hobs describes the observed genotype composition, whereas HE describes the expected heterozygosity based on allele frequencies.
+
+Use the same unpruned MAF05 SNP panel for all four sampling sites. Do not reapply MAF filtering within individual sites, as this would create different SNP panels and compromise comparability.
+
+These estimates describe diversity conditional on the selected SNP panel rather than genome-wide nucleotide diversity.
+
+### 08.1 Calculate genotype and allele counts separately for each sampling site
+```bash
+mkdir -p results/03_main/03_diversity
+
+# --pfile: Load the PLINK 2 dataset (.pgen, .pvar, .psam).
+# --allow-extra-chr: Allow nonstandard chromosome/contig names.
+# --pheno: Load the sample-to-site assignment table.
+# --keep-cat-pheno: Specify the categorical phenotype used for filtering.
+# --keep-cat-names: Retain samples belonging to the specified site.
+# --bad-freqs: Allow PLINK 2 to proceed when allele frequencies need to be
+#              estimated from fewer than 50 founders without an external
+#              frequency reference.
+# --freq counts: Report per-variant allele counts rather than frequencies.
+# --geno-counts: Report per-variant hard-called genotype counts.
+# --threads: Limit the number of computational threads.
+# --memory: Set the PLINK workspace memory size in MiB.
+# --out: Specify the output file prefix.
+#
+# Output:
+# .acount: Per-variant allele counts and total observed allele-copy counts.
+# .gcount: Per-variant genotype counts and missing genotype counts.
+# .log: Execution details, parameters, sample counts and variant counts.
+#
+# Note:
+# --bad-freqs bypasses a software safeguard but does not eliminate
+# statistical uncertainty associated with small sample sizes.
+for site in DE_PS_11 ES_PS_02 IT_PS_08 NO_PS_16
+do
+    plink2 \
+        --pfile results/02_panels/maf05 \
+        --allow-extra-chr \
+        --pheno results/03_main/02_fst/populations.tsv \
+        --keep-cat-pheno population \
+        --keep-cat-names "$site" \
+        --bad-freqs \
+        --freq counts \
+        --geno-counts \
+        --threads 2 \
+        --memory 2048 \
+        --out "results/03_main/03_diversity/${site}"
+done
+```
+
+### 08.2 Check genotype counts (.gcount)
+```bash
+# HOM_REF_CT: Homozygous REF genotype count.
+# HET_REF_ALT_CTS: REF/ALT heterozygous genotype counts.
+# TWO_ALT_GENO_CTS: Genotype counts involving two ALT copies
+#                  (homozygous ALT genotypes for biallelic SNPs).
+# HAP_REF_CT: Haploid REF genotype count.
+# HAP_ALT_CTS: Haploid ALT genotype counts.
+# MISSING_CT: Missing genotype count.
+head -5 results/03_main/03_diversity/DE_PS_11.gcount
+```
+
+Example:
+```text
+#CHROM  ID                   REF ALT HOM_REF_CT HET_REF_ALT_CTS TWO_ALT_GENO_CTS HAP_REF_CT HAP_ALT_CTS MISSING_CT
+super1  super1:358071:G:A     G   A   6          7               0                0          0           2
+```
+| Genotype | Count |
+|---|---:|
+| G/G (0/0) | 6 |
+| G/A (0/1) | 7 |
+| A/A (1/1) | 0 |
+| Missing | 2 |
+| Total | 15 |
+
+### 08.3 Check allele counts (.acount)
+```bash
+# ALT_CTS: Number of observed ALT allele copies.
+# OBS_CT: Total number of observed allele copies.
+head -5 results/03_main/03_diversity/DE_PS_11.acount
+```
+For diploid, biallelic SNPs with hard-called genotypes, when both reports use the same samples:
+```text
+N_called = HOM_REF_CT + HET_REF_ALT_CTS + TWO_ALT_GENO_CTS
+ALT_CTS  = HET_REF_ALT_CTS + 2 * TWO_ALT_GENO_CTS
+OBS_CT   = 2 * N_called
+
+Per-SNP observed heterozygosity:
+Hobs = HET_REF_ALT_CTS / N_called
+
+Per-SNP expected heterozygosity:
+p = ALT_CTS / OBS_CT
+HE = 2 * p * (1 - p)
+```
+- Missing genotypes are excluded from both calculations.
+- SNPs with no observed genotypes within a site have undefined heterozygosity.
+- Monomorphic SNPs with valid observations are retained.
+- HE is calculated without finite-sample bias correction.
+
+### 08.4 Within-site diversity: heterozygosity calculation and summarization
+#### Concept note: Homozygosity vs. monomorphism
+Homozygous/heterozygous and monomorphic/polymorphic describe genetic variation at different levels.
+
+| Terminology | Level of observation | What is examined? |
+|---|---|---|
+| Homozygous / Heterozygous | Individual genotype level | The two allele copies at a given locus within a diploid individual |
+| Monomorphic / Polymorphic | Sample-set level | All observed allele copies at a given locus across a set of individuals |
+
+Consider three diploid trees, each carrying two sets of chromosomes.
+
+| SNP | 🌲 Tree 1 | 🌲 Tree 2 | 🌲 Tree 3 | Site status |
+|---|---|---|---|---|
+| SNP1 | A/A | A/A | A/A | Monomorphic |
+| SNP2 | C/C | T/T | C/C | Polymorphic |
+| SNP3 | G/A | G/G | A/A | Polymorphic |
+
+Pay particular attention to SNP2.
+
+Although all three individuals are homozygous at SNP2, the SNP is polymorphic across the sample set because two distinct alleles (C and T) are observed.
+
+Therefore, a polymorphic SNP does not necessarily contain heterozygous individuals. Homozygosity describes the allelic composition of an individual genotype, whereas monomorphism describes the absence of observed allelic variation at a locus across a given sample set.
+
+Whether a locus is monomorphic or polymorphic depends on the sample set being examined.
+
+#### Calculate and summarize heterozygosity
+```bash
+python scripts/summarize_diversity.py
+```
+
+
 ## Next steps and scope
-- Within-site SNP-panel heterozygosity/diversity.
 - PCA on the unpruned MAF 0.05 panel.
 - LD pruning and PCA on the MAF 0.01 panel, followed by PCA geometry / Procrustes comparison.
 - Final plots and interpretation.
