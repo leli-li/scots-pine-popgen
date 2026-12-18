@@ -1,10 +1,9 @@
 # Scots Pine Population Genetics: A Hands-on Introduction
-
 This project explores genetic variation among Scots pine (*Pinus sylvestris*) samples from four sampling sites using publicly available target-capture SNP data. It is a hands-on introduction to population genetics and population genomics, from genotype quality control (QC) to principal component analysis (PCA) and pairwise Hudson FST.
 
 The workflow below documents the commands, key parameters, and reasons for analytical decisions. It is intended for readers new to population genetics, with basic familiarity with the command line.
 
-**Current status:** technical QC, main-panel PCA and pairwise Hudson FST are complete. The MAF 0.01 sensitivity panel has been prepared, but its commands and subsequent analyses are not included in this version of the walkthrough.
+**Current status:** Technical QC, main-panel PCA, pairwise Hudson FST, within-site SNP-panel heterozygosity and PCA sensitivity analyses are complete.
 
 ## Workflow overview
 ```mermaid
@@ -18,19 +17,17 @@ flowchart TD
     F --> H["LD pruning: 1,534 SNPs"]
     H --> I["Main PCA"]
     F --> J["Pairwise Hudson FST"]
-    F -.-> K["Unpruned PCA (planned)"]
-    G -.-> L["LD pruning + PCA (pending)"]
-    I -.-> M["PCA geometry comparison (planned)"]
-    K -.-> M
-    L -.-> M
+    F --> N["Within-site SNP-panel heterozygosity"]
+    F --> K["Unpruned PCA"]
+    G --> L["LD pruning + PCA"]
+    I --> M["PCA geometry comparison"]
+    K --> M
+    L --> M
     classDef qc fill:#dbeafe,stroke:#64748b,color:#172554;
     classDef done fill:#dcfce7,stroke:#51845a,color:#14532d;
-    classDef pending fill:#f1f5f9,stroke:#94a3b8,color:#334155,stroke-dasharray: 5 5;
     class B,C,D,E qc;
-    class I,J done;
-    class K,L,M pending;
+    class I,J,K,L,M,N done;
 ```
-Solid arrows denote completed steps; dashed arrows denote pending analyses. Within-site SNP-panel diversity is also planned.
 
 ## Data and sampling design
 The source data are from the [GenTree gene sequence variation dataset](https://doi.org/10.57745/DV2X0M) (Pyhäjärvi et al., 2023, version 3). The first 16 sample IDs in VCF order from each of four sampling sites were selected before downstream analysis. This is a deterministic learning subset, not random sampling or a representative national sampling design.
@@ -89,9 +86,7 @@ dependencies:
   - numpy=2.3
   - pandas=2.3
   - matplotlib=3.10
-  - pytest=9.0
-  - psutil=7.2
-  - pyyaml=6.0
+  - scipy=1.18.1
   - gsl=2.7=h6e638da_0
 ```
 
@@ -240,14 +235,15 @@ cat results/01_qc/03_missingness/masked.vmiss |grep -v "#" |cut -f 5| sort | uni
 plink2 --vcf results/01_qc/02_masking/masked.vcf.gz --allow-extra-chr --geno 0.40 --make-pgen --out results/01_qc/03_missingness/variant_filtered
 ```
 
-#### 03.2.1 Sample-level missingness calculation after initial variant filtering
+#### 03.2 Sample-level missingness filtering
+##### 03.2.1 Sample-level missingness calculation after initial variant filtering
 ```bash
 plink2 --pfile results/01_qc/03_missingness/variant_filtered --allow-extra-chr --missing sample-only --out results/01_qc/03_missingness/sample_missingness
 # Sort samples by missingness
 cat results/01_qc/03_missingness/sample_missingness.smiss|grep -v "#" |sort -k4,4nr
 ```
 
-#### 03.2.2 Remove samples with missing genotype rates > 40%
+##### 03.2.2 Remove samples with missing genotype rates > 40%
 ```bash
 # --pfile: read a PLINK 2 binary dataset
 # --mind 0.40: Missingness of INDividuals; apply individual-level missingness filtering
@@ -295,7 +291,7 @@ cat results/01_qc/03_missingness/final_qc_missingness.smiss|grep -v "#" |sort -k
 ```bash
 # MAF filtering is analysis-specific rather than a pure technical QC step.
 # Rare variants are not necessarily low-quality; they may carry information about population-specific variation or recent demographic history.
-# Planned: compare MAF >= 0.05 with a more permissive MAF >= 0.01 panel to assess sensitivity to rare-variant inclusion.
+# Compare MAF >= 0.05 with a more permissive MAF >= 0.01 panel to assess sensitivity to rare-variant inclusion.
 mkdir -p results/02_panels
 
 # Summarize allele frequencies
@@ -405,7 +401,7 @@ cat results/03_main/01_pca/maf05_pca.eigenval
 tail -10 results/03_main/01_pca/maf05_pca.log
 ```
 
-#### 06.1.1 Plot PCA
+#### 06.2 Plot PCA
 ```bash
 mkdir -p figures scripts/figures
 python scripts/figures/plot_pca.py
@@ -493,7 +489,7 @@ python scripts/figures/plot_fst.py
 ```
 
 
-## 08 SNP-panel heterozygosity
+### 08 SNP-panel heterozygosity
 From between-site genetic differentiation to within-site genetic diversity.
 - **Observed heterozygosity (Hobs):** The proportion of heterozygous genotypes among all non-missing diploid genotype calls at a given SNP within a sampling site.
 - **Expected heterozygosity (HE):** The expected proportion of heterozygous genotypes under random allele pairing, given the estimated within-site allele frequencies. For a biallelic SNP, `HE = 2p(1-p)`.
@@ -504,7 +500,7 @@ Use the same unpruned MAF05 SNP panel for all four sampling sites. Do not reappl
 
 These estimates describe diversity conditional on the selected SNP panel rather than genome-wide nucleotide diversity.
 
-### 08.1 Calculate genotype and allele counts separately for each sampling site
+#### 08.1 Calculate genotype and allele counts separately for each sampling site
 ```bash
 mkdir -p results/03_main/03_diversity
 
@@ -547,7 +543,7 @@ do
 done
 ```
 
-### 08.2 Check genotype counts (.gcount)
+#### 08.2 Check genotype counts (.gcount)
 ```bash
 # HOM_REF_CT: Homozygous REF genotype count.
 # HET_REF_ALT_CTS: REF/ALT heterozygous genotype counts.
@@ -572,7 +568,7 @@ super1  super1:358071:G:A     G   A   6          7               0              
 | Missing | 2 |
 | Total | 15 |
 
-### 08.3 Check allele counts (.acount)
+#### 08.3 Check allele counts (.acount)
 ```bash
 # ALT_CTS: Number of observed ALT allele copies.
 # OBS_CT: Total number of observed allele copies.
@@ -596,8 +592,8 @@ HE = 2 * p * (1 - p)
 - Monomorphic SNPs with valid observations are retained.
 - HE is calculated without finite-sample bias correction.
 
-### 08.4 Within-site diversity: heterozygosity calculation and summarization
-#### Concept note: Homozygosity vs. monomorphism
+#### 08.4 Within-site diversity: heterozygosity calculation and summarization
+##### Concept note: Homozygosity vs. monomorphism
 Homozygous/heterozygous and monomorphic/polymorphic describe genetic variation at different levels.
 
 | Terminology | Level of observation | What is examined? |
@@ -621,18 +617,188 @@ Therefore, a polymorphic SNP does not necessarily contain heterozygous individua
 
 Whether a locus is monomorphic or polymorphic depends on the sample set being examined.
 
-#### Calculate and summarize heterozygosity
+##### Calculate and summarize heterozygosity
 ```bash
 python scripts/summarize_diversity.py
 ```
 
+Across the four sampling sites, observed heterozygosity ranged from 0.244 to 0.252 and expected heterozygosity from 0.216 to 0.220 on the unpruned MAF05 panel.
 
-## Next steps and scope
-- PCA on the unpruned MAF 0.05 panel.
-- LD pruning and PCA on the MAF 0.01 panel, followed by PCA geometry / Procrustes comparison.
-- Final plots and interpretation.
 
-The results are conditional on the sampled individuals, targeted SNP panel, QC thresholds and analysis-specific filters. They are not unbiased genome-wide neutral diversity estimates and should not be extrapolated to whole countries. Tajima's D is outside the current scope because the filtered SNP panel lacks an appropriate invariant/callable-site basis.
+### 09 Sensitivity analysis
+
+A one-factor-at-a-time sensitivity analysis was conducted using the main PCA as a common reference.
+Each sensitivity analysis changes one filtering decision while keeping the other analysis settings unchanged.
+- MAF sensitivity: lower the MAF threshold from 0.05 to 0.01 while retaining the same LD-pruning parameters.
+- LD sensitivity: omit LD pruning while retaining the MAF threshold of 0.05.
+
+The combined effects of lowering the MAF threshold and omitting LD pruning were not evaluated.
+
+| PCA configuration | MAF threshold | LD pruning |
+|---|---|---|
+| Main analysis | 0.05 | Yes |
+| MAF sensitivity | 0.01 | Yes |
+| LD sensitivity | 0.05 | No |
+| Not evaluated | 0.01 | No |
+
+#### 09.1 Sensitivity to MAF filtering
+
+##### 09.1.1 Construct the sensitivity panel with MAF >= 0.01
+
+```bash
+# --maf 0.01: retain variants with MAF >= 1% in the biallelic SNP panel
+plink2 \
+  --pfile results/01_qc/03_missingness/final_qc --allow-extra-chr \
+  --maf 0.01 \
+  --set-all-var-ids '@:#:$r:$a' \
+  --make-pgen \
+  --out results/02_panels/maf01
+```
+
+##### 09.1.2 LD pruning for the MAF >= 0.01 sensitivity panel
+
+```bash
+mkdir -p results/04_sensitivity/01_maf01_pca
+# Use the same LD-pruning parameters as in the main analysis to assess sensitivity to the inclusion of lower-frequency variants.
+# LD pruning is performed again on the new panel, so the retained SNP set may differ.
+# --pfile: read the MAF >= 0.01 PLINK 2 dataset
+# --indep-pairwise 50kb 0.2:
+#   examine correlated variant pairs within 50-kb physical windows
+#   on the same contig and greedily prune variants until
+#   no tested pair of retained variants has unphased allele-count r^2 > 0.2
+plink2 \
+  --pfile results/02_panels/maf01 \
+  --allow-extra-chr \
+  --indep-pairwise 50kb 0.2 \
+  --out results/04_sensitivity/01_maf01_pca/maf01_ld
+
+# Check the numbers of retained and excluded variants
+wc -l results/04_sensitivity/01_maf01_pca/maf01_ld.prune.in
+wc -l results/04_sensitivity/01_maf01_pca/maf01_ld.prune.out
+tail -10 results/04_sensitivity/01_maf01_pca/maf01_ld.log
+```
+
+##### 09.1.3 PCA of the LD-pruned MAF >= 0.01 panel
+```bash
+# Use the same PCA settings as the main analysis.
+# Assess whether the major patterns of genotype structure are robust to the inclusion of lower-frequency variants.
+
+# Input:
+# maf01: MAF >= 0.01 sensitivity panel.
+# maf01_ld.prune.in: Variant IDs retained after LD pruning.
+# Output:
+# maf01_pca.eigenvec: Sample-level PC coordinates.
+# maf01_pca.eigenval: Eigenvalues for PC1-PC10.
+# maf01_pca.log: PLINK execution log.
+plink2 \
+  --pfile results/02_panels/maf01 \
+  --allow-extra-chr \
+  --extract results/04_sensitivity/01_maf01_pca/maf01_ld.prune.in \
+  --pca 10 meanimpute \
+  --threads 2 \
+  --memory 2048 \
+  --seed 2026 \
+  --out results/04_sensitivity/01_maf01_pca/maf01_pca
+
+# Check results
+head -5 results/04_sensitivity/01_maf01_pca/maf01_pca.eigenvec
+cat results/04_sensitivity/01_maf01_pca/maf01_pca.eigenval
+tail -10 results/04_sensitivity/01_maf01_pca/maf01_pca.log
+```
+
+#### 09.2 Sensitivity to LD pruning
+```bash
+# Perform PCA using the same MAF >= 0.05 panel without LD pruning.
+# Keep the sample set, MAF threshold and PCA settings unchanged.
+# Omitting --extract allows all variants in the MAF05 panel to contribute to PCA.
+# Assess whether LD pruning affects the observed genotype structure.
+mkdir -p results/04_sensitivity/02_unpruned_pca
+plink2 \
+  --pfile results/02_panels/maf05 \
+  --allow-extra-chr \
+  --pca 10 meanimpute \
+  --threads 2 \
+  --memory 2048 \
+  --seed 2026 \
+  --out results/04_sensitivity/02_unpruned_pca/maf05_unpruned_pca
+
+# Check results
+head -5 results/04_sensitivity/02_unpruned_pca/maf05_unpruned_pca.eigenvec
+cat results/04_sensitivity/02_unpruned_pca/maf05_unpruned_pca.eigenval
+tail -10 results/04_sensitivity/02_unpruned_pca/maf05_unpruned_pca.log
+```
+
+#### 09.3 Visual comparison of PCA configurations
+```bash
+python scripts/plot_pca_comparison.py
+```
+
+#### 09.4 Quantitative comparison of PCA configurations
+This analysis compares the PC1–PC2 coordinates across the three PCA results above (the main analysis and two sensitivity analyses) to assess the robustness of the observed genotype structure to changes in MAF filtering and LD pruning.
+
+Each sensitivity PCA is compared separately with the main PCA.
+
+```bash
+mkdir -p results/04_sensitivity/03_comparison
+python scripts/compare_PCA.py
+```
+
+The script calculates:
+1. Procrustes disparity after alignment.
+2. Pearson correlation of pairwise Euclidean distances.
+
+Both methods use the unweighted PC1–PC2 coordinates of the same 56 individuals.
+
+##### Procrustes alignment
+Procrustes alignment generally involves translation, rotation, reflection and uniform scaling without changing the shape of each configuration, although absolute distances may change.
+
+Procrustes analysis is not a dimensionality reduction method. It compares existing ordination coordinates rather than generating new principal components.
+
+```text
+High-dimensional genotype data
+              ↓
+             PCA          ← Dimensionality reduction
+              ↓
+2D sample coordinates (PC1 and PC2)
+              ↓
+       Sample matching    ← Match individuals by sample ID
+              ↓
+         Procrustes       ← Geometric alignment
+              ↓
+    2D aligned coordinates
+              ↓
+          Disparity       ← Quantification of geometric differences
+```
+
+The PCA configurations can be compared by matching corresponding individuals using their sample IDs.
+
+Procrustes disparity is the sum of squared differences between corresponding coordinates after alignment. A lower disparity indicates greater geometric similarity.
+
+##### Pearson correlation of pairwise Euclidean distances
+PCA provides individual coordinates, but the raw coordinates may differ in sign, orientation and scale across PCA results.
+
+To compare the relationships between individuals, we first calculate the Euclidean distance between each pair of individuals within each original PCA result, before Procrustes alignment.
+
+Each PCA result produces a vector of 1,540 distances from 56 individuals (56 × 55 / 2 unique pairs).
+
+Pearson correlation is then calculated between the two matched distance vectors to assess the similarity of distance patterns across PCA results.
+
+A higher positive correlation indicates more similar relative distance patterns.
+
+The correlation is reported as a descriptive measure without a p-value because the pairwise distances are not independent.
+
+##### Check the results
+```bash
+cat results/04_sensitivity/03_comparison/pca_comparison.tsv
+```
+
+| Comparison               | Individuals | Individual pairs | Procrustes disparity | Pearson r |
+| ------------------------ | ----------- | ---------------- | -------------------- | --------- |
+| Main vs. MAF sensitivity | 56          | 1,540            | 0.0770               | 0.8961    |
+| Main vs. LD sensitivity  | 56          | 1,540            | 0.0259               | 0.9775    |
+
+The PC1–PC2 configuration was more similar to the main PCA when LD pruning was omitted than when the MAF threshold was lowered.
+
 
 ## References
 - Pyhäjärvi et al. (2023). [GenTree gene sequence variation dataset](https://doi.org/10.57745/DV2X0M). Recherche Data Gouv, version 3. Check the dataset record for its reuse terms.
